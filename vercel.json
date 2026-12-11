@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "installCommand": "npm install --prefix metalearn-backend && npm install --prefix metalearn-frontend",
+  "installCommand": "npm install --include=dev --prefix metalearn-backend && npm install --include=dev --prefix metalearn-frontend",
   "buildCommand": "npm run build --prefix metalearn-frontend",
   "outputDirectory": "metalearn-frontend/dist",
   "rewrites": [
