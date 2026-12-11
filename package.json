@@ -1,0 +1,10 @@
+{
+  "name": "metalearn",
+  "private": true,
+  "scripts": {
+    "install:all": "npm install --prefix metalearn-backend && npm install --prefix metalearn-frontend",
+    "build": "npm run build --prefix metalearn-frontend",
+    "migrate": "npm run migrate --prefix metalearn-backend",
+    "seed": "npm run seed --prefix metalearn-backend"
+  }
+}

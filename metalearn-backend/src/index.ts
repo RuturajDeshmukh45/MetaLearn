@@ -22,12 +22,33 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+// Trust reverse proxy headers (required for rate limiting behind Vercel)
+app.set('trust proxy', 1);
+
 // ── Security Middleware ──────────────────────────────────────────────
 app.use(helmet());
 
+const vercelOrigins = [process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]
+  .filter(Boolean)
+  .map((host) => `https://${host}`);
+
+const allowedOrigins = (process.env.FRONTEND_URL || 'http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
+  .filter(Boolean)
+  .concat(vercelOrigins);
+
 app.use(
   cors({
-    origin: process.env.FRONTEND_URL || 'http://localhost:5173',
+    origin: (origin, callback) => {
+      // Allow requests without Origin header (curl, health checks, server-to-server)
+      if (!origin) return callback(null, true);
+      const normalizedOrigin = origin.replace(/\/+$/, '');
+      if (allowedOrigins.includes('*') || allowedOrigins.includes(normalizedOrigin)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`CORS blocked for origin: ${origin}`));
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
@@ -53,10 +74,33 @@ app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'));
 app.use(express.json({ limit: '200mb' }));
 app.use(express.urlencoded({ extended: true, limit: '200mb' }));
 
-// ── Health Check ─────────────────────────────────────────────────────
-app.get('/health', (req, res) => {
-  res.json({ success: true, message: 'MetaLearn API is running', timestamp: new Date().toISOString() });
+// ── Lazy DB Connection (for Vercel Serverless) ───────────────────────
+let dbConnectionPromise: Promise<void> | null = null;
+const ensureDbConnected = async () => {
+  if (!dbConnectionPromise) {
+    dbConnectionPromise = sequelize.authenticate().catch((err) => {
+      dbConnectionPromise = null;
+      throw err;
+    });
+  }
+  await dbConnectionPromise;
+};
+
+app.use('/api', async (_req, _res, next) => {
+  try {
+    await ensureDbConnected();
+    next();
+  } catch (err) {
+    next(err);
+  }
 });
+
+// ── Health Check ─────────────────────────────────────────────────────
+const healthHandler = (_req: express.Request, res: express.Response) => {
+  res.json({ success: true, message: 'MetaLearn API is running', timestamp: new Date().toISOString() });
+};
+app.get('/health', healthHandler);
+app.get('/api/health', healthHandler);
 
 // ── Routes ───────────────────────────────────────────────────────────
 app.use('/api', apiLimiter);
@@ -71,10 +115,10 @@ app.use('/api/instructor', instructorRoutes);
 app.use(notFound);
 app.use(errorHandler);
 
-// ── Database & Server Start ──────────────────────────────────────────
+// ── Database & Server Start (local / non-serverless only) ────────────
 const startServer = async () => {
   try {
-    await sequelize.authenticate();
+    await ensureDbConnected();
     console.log('✅ PostgreSQL connected successfully');
 
     // Sync models in development (use migrations in production)
@@ -93,6 +137,8 @@ const startServer = async () => {
   }
 };
 
-startServer();
+if (!process.env.VERCEL) {
+  startServer();
+}
 
 export default app;

@@ -6,7 +6,16 @@ import {
   isGoogleConfigured, isGithubConfigured,
 } from '../utils/oauth';
 
-const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
+function getFrontendOrigin(req: Request): string {
+  const configured = process.env.FRONTEND_URL?.split(',')[0]?.trim().replace(/\/+$/, '');
+  if (configured) return configured;
+  const host = req.get('host');
+  if (process.env.VERCEL && host) {
+    const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
+    return `${proto}://${host}`;
+  }
+  return 'http://localhost:5173';
+}
 
 export const register = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
@@ -67,40 +76,42 @@ export const getMe = async (req: AuthRequest, res: Response, next: NextFunction)
 // ==========================================
 export const googleRedirect = (req: Request, res: Response): void => {
   if (!isGoogleConfigured()) {
-    res.redirect(`${FRONTEND_URL}/login?oauthError=${encodeURIComponent('Google sign-in is not configured on the server yet.')}`);
+    res.redirect(`${getFrontendOrigin(req)}/login?oauthError=${encodeURIComponent('Google sign-in is not configured on the server yet.')}`);
     return;
   }
   res.redirect(getGoogleAuthUrl());
 };
 
 export const googleCallback = async (req: Request, res: Response): Promise<void> => {
+  const frontendOrigin = getFrontendOrigin(req);
   try {
     const code = req.query.code as string;
     if (!code) throw new Error('Missing authorization code from Google');
     const profile = await getGoogleProfile(code);
     const { accessToken, refreshToken } = await AuthService.loginWithOAuthProfile(profile);
-    res.redirect(`${FRONTEND_URL}/auth/callback?accessToken=${accessToken}&refreshToken=${refreshToken}`);
+    res.redirect(`${frontendOrigin}/auth/callback?accessToken=${accessToken}&refreshToken=${refreshToken}`);
   } catch (err: any) {
-    res.redirect(`${FRONTEND_URL}/login?oauthError=${encodeURIComponent(err.message || 'Google sign-in failed')}`);
+    res.redirect(`${frontendOrigin}/login?oauthError=${encodeURIComponent(err.message || 'Google sign-in failed')}`);
   }
 };
 
 export const githubRedirect = (req: Request, res: Response): void => {
   if (!isGithubConfigured()) {
-    res.redirect(`${FRONTEND_URL}/login?oauthError=${encodeURIComponent('GitHub sign-in is not configured on the server yet.')}`);
+    res.redirect(`${getFrontendOrigin(req)}/login?oauthError=${encodeURIComponent('GitHub sign-in is not configured on the server yet.')}`);
     return;
   }
   res.redirect(getGithubAuthUrl());
 };
 
 export const githubCallback = async (req: Request, res: Response): Promise<void> => {
+  const frontendOrigin = getFrontendOrigin(req);
   try {
     const code = req.query.code as string;
     if (!code) throw new Error('Missing authorization code from GitHub');
     const profile = await getGithubProfile(code);
     const { accessToken, refreshToken } = await AuthService.loginWithOAuthProfile(profile);
-    res.redirect(`${FRONTEND_URL}/auth/callback?accessToken=${accessToken}&refreshToken=${refreshToken}`);
+    res.redirect(`${frontendOrigin}/auth/callback?accessToken=${accessToken}&refreshToken=${refreshToken}`);
   } catch (err: any) {
-    res.redirect(`${FRONTEND_URL}/login?oauthError=${encodeURIComponent(err.message || 'GitHub sign-in failed')}`);
+    res.redirect(`${frontendOrigin}/login?oauthError=${encodeURIComponent(err.message || 'GitHub sign-in failed')}`);
   }
 };
